@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Login • FastAPI Chat</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,sans-serif}
+body{
+  margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+  background:#020617;color:#e5e7eb
+}
+.box{
+  width:360px;background:#0b1220;padding:30px;border-radius:10px;
+  box-shadow:0 0 30px rgba(0,0,0,.5)
+}
+h2{text-align:center;margin-bottom:20px}
+input{
+  width:100%;padding:12px;border:none;border-radius:6px;margin:8px 0;
+  background:#111827;color:#e5e7eb;outline:none
+}
+button{
+  width:100%;padding:12px;margin-top:12px;border:none;border-radius:6px;
+  background:#2563eb;color:#fff;font-size:15px;cursor:pointer
+}
+button:hover{background:#1d4ed8}
+p{text-align:center;margin-top:15px;font-size:14px}
+a{color:#22c55e;text-decoration:none}
+.error{color:#ef4444;text-align:center;margin-top:10px;font-size:14px}
+</style>
+</head>
+<body>
+
+<div class="box">
+  <h2>Login</h2>
+  <input id="u" placeholder="Username" autocomplete="username">
+  <input id="p" type="password" placeholder="Password" autocomplete="current-password">
+  <button onclick="login()">Login</button>
+  <div id="err" class="error"></div>
+  <p>New here? <a href="/static/signup.html">Create account</a></p>
+</div>
+
+<script>
+async function login(){
+  const username = u.value.trim();
+  const password = p.value;
+
+  if(!username || !password){
+    err.textContent = "Enter username and password";
+    return;
+  }
+
+  const form = new URLSearchParams();
+  form.append("username", username);
+  form.append("password", password);
+
+  try{
+    const res = await fetch("/login", {
+      method: "POST",
+      headers: {"Content-Type": "application/x-www-form-urlencoded"},
+      body: form
+    });
+
+    if(!res.ok){
+      err.textContent = "Invalid username or password";
+      return;
+    }
+
+    const data = await res.json();
+
+    // ✅ Persist token + expiry
+    localStorage.setItem("token", data.access_token);
+    localStorage.setItem("username", username);
+    localStorage.setItem("expires_at", Date.now() + data.expires_in * 1000);
+
+    window.location.href = "/static/main.html";
+
+  }catch(e){
+    err.textContent = "Server not reachable";
+  }
+}
+</script>
+
+</body>
+</html>

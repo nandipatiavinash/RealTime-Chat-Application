@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>FastAPI Chat</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,sans-serif}
+body,html{margin:0;height:100%;background:#020617;color:#e5e7eb}
+.app{display:flex;height:100%}
+
+.sidebar{
+ width:260px;background:#0b1220;padding:15px;
+ border-right:1px solid #1f2933;display:flex;flex-direction:column
+}
+.sidebar h2{margin:0 0 10px;font-size:18px}
+.section{margin-top:15px;font-size:13px;color:#9ca3af}
+.tick.seen {
+  color: #3b82f6; /* blue */
+}
+.user{
+ padding:8px 10px;border-radius:6px;margin-bottom:6px;
+ background:#111827;cursor:pointer;display:flex;
+ justify-content:space-between;align-items:center;font-size:14px
+}
+.user:hover{background:#1f2933}
+.user.active{background:#2563eb}
+.badge{background:#ef4444;color:white;border-radius:10px;padding:2px 6px;font-size:11px}
+.online-dot{width:8px;height:8px;background:#22c55e;border-radius:50%}
+
+.chat{flex:1;display:flex;flex-direction:column;background:#0f172a}
+.header{
+ padding:15px;border-bottom:1px solid #1f2933;
+ display:flex;justify-content:space-between
+}
+.messages{
+ flex:1;padding:20px;overflow-y:auto;display:flex;
+ flex-direction:column;gap:10px
+}
+.date{
+ text-align:center;color:#9ca3af;font-size:12px;margin:10px 0
+}
+.msg{
+ max-width:60%;padding:10px 14px;border-radius:12px;
+ font-size:14px;line-height:1.4;position:relative;
+ word-wrap: break-word;white-space: pre-wrap;
+}
+.you{align-self:flex-end;background:#2563eb;border-bottom-right-radius:4px}
+.other{align-self:flex-start;background:#1f2933;border-bottom-left-radius:4px}
+.time{font-size:11px;color:#9ca3af;margin-top:4px;text-align:right}
+.tick{font-size:11px;margin-left:6px}
+
+.typing{font-size:12px;color:#9ca3af;padding:6px 20px}
+
+.input{
+ display:flex;padding:12px;border-top:1px solid #1f2933;background:#020617
+}
+.input input{
+ flex:1;padding:10px 12px;border:none;border-radius:8px;
+ background:#111827;color:#e5e7eb;outline:none
+}
+.input button{
+ margin-left:10px;padding:10px 16px;border:none;
+ border-radius:8px;background:#2563eb;color:white;cursor:pointer
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+<div class="sidebar">
+  <h2>FastAPI Chat</h2>
+  <div>Logged in as <b id="me"></b> <span class="online-dot"></span></div>
+
+  <div class="section">Chats</div>
+  <div id="users"></div>
+
+  <div class="section">Start New Chat</div>
+  <input id="newUser" placeholder="username" style="padding:8px;border-radius:6px;border:none">
+  <button onclick="startChat()" style="margin-top:6px">Start</button>
+
+  <div class="section">Online</div>
+  <div id="online"></div>
+</div>
+
+<div class="chat">
+  <div class="header">
+    <span id="chatWith">Select a chat</span>
+    <button onclick="logout()">Logout</button>
+  </div>
+  <div id="typing" class="typing"></div>
+  <div class="messages" id="messages"></div>
+  <div class="input">
+    <input id="text" placeholder="Type a message..." 
+      oninput="sendTyping()" 
+      onkeydown="if(event.key==='Enter')send()">
+    <button onclick="send()">Send</button>
+  </div>
+</div>
+</div>
+<script>
+const token = localStorage.getItem("token");
+const myName = localStorage.getItem("username");
+const expiresAt = parseInt(localStorage.getItem("expires_at") || "0");
+
+if(!token || !myName || Date.now() > expiresAt){
+  localStorage.clear();
+  location.href = "/static/login.html";
+}
+
+document.getElementById("me").textContent = myName;
+
+if(expiresAt > Date.now()){
+  setTimeout(() => {
+    alert("Session expired. Please login again.");
+    logout();
+  }, expiresAt - Date.now());
+}
+
+if(Notification.permission !== "granted"){
+  Notification.requestPermission();
+}
+
+let ws, currentChat=null, unread={}, lastDate=null, previews={};
+
+const typing = document.getElementById("typing");
+const messages = document.getElementById("messages");
+
+function connect(){
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws?token=${token}`);
+
+  ws.onmessage = e => {
+    const d = JSON.parse(e.data);
+
+    if(d.type === "message"){
+      const isMine = d.from === myName;
+      const chatUser = isMine ? currentChat : d.from;
+
+      previews[chatUser] = d.message;
+
+      if(currentChat === chatUser){
+        addMsg(d.message, isMine, d.timestamp);
+      } else if(!isMine){
+        unread[d.from] = (unread[d.from] || 0) + 1;
+        notify(d.from, d.message);
+      }
+      renderUsers();
+    }
+
+    else if(d.type === "delivered"){
+      const ticks = document.querySelectorAll(".msg.you .tick");
+      if(ticks.length){
+        ticks[ticks.length-1].textContent = "✓✓";
+      }
+    }
+
+    else if(d.type === "seen"){
+      document.querySelectorAll(".msg.you .tick").forEach(t=>{
+        t.textContent = "✓✓";
+        t.classList.add("seen");
+      });
+    }
+
+    else if(d.type === "typing"){
+      if(d.from === currentChat){
+        typing.textContent = d.from + " is typing...";
+        setTimeout(()=>typing.textContent="",1500);
+      }
+    }
+  };
+
+  ws.onclose = () => setTimeout(connect,2000);
+}
+
+function notify(from,msg){
+  if(document.hasFocus()) return;
+  if(Notification.permission==="granted"){
+    new Notification("New message from "+from,{body:msg});
+  }
+}
+
+function dateLabel(ts){
+  const d=new Date(ts), now=new Date();
+  const y=new Date(now); y.setDate(now.getDate()-1);
+  if(d.toDateString()===now.toDateString()) return "Today";
+  if(d.toDateString()===y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString();
+}
+
+function addMsg(text,isYou,ts){
+  const label=dateLabel(ts);
+  if(label!==lastDate){
+    const dd=document.createElement("div");
+    dd.className="date"; dd.textContent=label;
+    messages.appendChild(dd);
+    lastDate=label;
+  }
+
+  const d=document.createElement("div");
+  d.className="msg "+(isYou?"you":"other");
+  const time=new Date(ts).toLocaleTimeString();
+  d.innerHTML=`<div>${text}</div>
+    <div class="time">${time}${isYou?'<span class="tick">✓</span>':''}</div>`;
+  messages.appendChild(d);
+  messages.scrollTop=messages.scrollHeight;
+}
+
+async function loadChats(){
+  const r = await fetch(`/conversations?token=${token}`);
+  const data = await r.json();
+  data.forEach(u=>unread[u]=unread[u]||0);
+  renderUsers();
+}
+
+function renderUsers(){
+  users.innerHTML="";
+  Object.keys(unread).forEach(u=>{
+    const d=document.createElement("div");
+    d.className="user"+(u===currentChat?" active":"");
+    d.innerHTML=`
+      <div>
+        <div>${u}</div>
+        <small style="color:#9ca3af">${previews[u]||""}</small>
+      </div>
+      ${unread[u]?`<span class="badge">${unread[u]}</span>`:""}
+    `;
+    d.onclick=()=>openChat(u);
+    users.appendChild(d);
+  });
+}
+
+async function openChat(u){
+  currentChat=u;
+  chatWith.textContent="Chat with "+u;
+  unread[u]=0;
+  renderUsers();
+
+  const r = await fetch(`/messages/${u}?token=${token}`);
+  const msgs = await r.json();
+  messages.innerHTML=""; lastDate=null;
+
+  msgs.forEach(m=>{
+    addMsg(m.content, m.from===myName, m.timestamp);
+  });
+
+  ws.send(JSON.stringify({type:"seen",to:u}));
+}
+
+function send(){
+  if(!currentChat || !text.value) return;
+  const msg = text.value;
+
+  try{
+    ws.send(JSON.stringify({
+      type:"message",
+      to:currentChat,
+      message:msg
+    }));
+    addMsg(msg,true,new Date().toISOString());
+    previews[currentChat] = msg;
+    renderUsers();
+  }catch(e){
+    alert("Send failed. Retrying...");
+    setTimeout(()=>send(),1000);
+  }
+  text.value="";
+}
+
+let typingTimer=null;
+function sendTyping(){
+  if(!currentChat || typingTimer) return;
+  ws.send(JSON.stringify({type:"typing",to:currentChat}));
+  typingTimer=setTimeout(()=>typingTimer=null,1200);
+}
+
+function startChat(){
+  const u=newUser.value;
+  if(!u || u===myName) return;
+  unread[u]=0;
+  previews[u]="";
+  renderUsers();
+  openChat(u);
+  newUser.value="";
+}
+
+function logout(){
+  localStorage.clear();
+  location.href="/static/login.html";
+}
+
+loadChats();
+connect();
+</script>
+</body>
+</html>

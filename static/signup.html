@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Signup</title>
+  <style>
+    body { font-family: Arial; background:#f4f6f8; }
+    .box { width:320px; margin:100px auto; background:#fff; padding:20px; border-radius:8px; box-shadow:0 0 10px #ccc; }
+    h2 { text-align:center; color:#333; }
+    input, button { width:100%; padding:10px; margin:8px 0; }
+    button { background:#28a745; color:#fff; border:none; border-radius:4px; cursor:pointer; }
+    button:hover { background:#218838; }
+    a { color:#007bff; text-decoration:none; }
+    p { text-align:center; }
+  </style>
+</head>
+<body>
+
+<div class="box">
+  <h2>Signup</h2>
+  <input id="u" placeholder="Username">
+  <input id="p" placeholder="Password" type="password">
+  <button onclick="signup()">Create Account</button>
+  <p>Already have an account? <a href="/static/login.html">Login</a></p>
+</div>
+
+<script>
+async function signup() {
+  const res = await fetch(`/signup?username=${u.value}&password=${p.value}`, { method: "POST" });
+  if (!res.ok) return alert("Signup failed");
+  alert("Signup successful! Please login.");
+  window.location.href = "/static/login.html";
+}
+</script>
+
+</body>
+</html>
